@@ -8,7 +8,7 @@ import { type Action, type Input, type Snapshot, type WindowState, afterApplying
 let queue: Promise<void> = Promise.resolve();
 
 function enqueue(job: () => Promise<void>): void {
-  queue = queue.then(job).catch((err) => console.error("[tab-groups]", err));
+  queue = queue.then(job).catch((err) => console.error("[arc-inspired-tabs]", err));
 }
 
 function handle(windowId: number, input: Input): void {
@@ -37,14 +37,14 @@ async function run(windowId: number, input: Input): Promise<void> {
           busy = true;
           break;
         }
-        console.warn("[tab-groups] action failed", action, err);
+        console.warn("[arc-inspired-tabs] action failed", action, err);
       }
     }
     // Saved after applying: the queue already holds back the events our actions cause until this job ends.
     await saveState(windowId, afterApplying(prev, decision, applied, busy, Date.now()));
     if (!busy) return;
     if (Date.now() - start >= BUSY_GIVE_UP_MS) {
-      console.warn("[tab-groups] gave up waiting for Chrome", input);
+      console.warn("[arc-inspired-tabs] gave up waiting for Chrome", input);
       return;
     }
     await new Promise((r) => setTimeout(r, BUSY_RETRY_MS));

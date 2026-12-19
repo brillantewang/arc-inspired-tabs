@@ -1,4 +1,4 @@
-# manage-chrome-tabs-extension — Spec
+# Arc Inspired Tabs — Spec
 
 A personal Chrome extension (Manifest V3, TypeScript) that makes Chrome tab groups behave like Arc spaces.
 

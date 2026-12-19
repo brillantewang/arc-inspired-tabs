@@ -63,4 +63,4 @@ The Chrome glue code (`src/background.ts`) isn't unit-tested, so check these by 
 - [ ] With two windows, each keeps its own current group.
 - [ ] After restarting Chrome, Ctrl+. goes to group 1 and Ctrl+N opens each group's first tab.
 
-If something misbehaves, click the **service worker** link on the extension's card and look for `[tab-groups]` errors.
+If something misbehaves, click the **service worker** link on the extension's card and look for `[arc-inspired-tabs]` errors.
