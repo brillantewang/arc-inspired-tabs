@@ -1,0 +1,59 @@
+{
+  "manifest_version": 3,
+  "name": "Arc Inspired Tabs",
+  "version": "0.1.0",
+  "description": "Arc inspired Chrome tab management",
+  "permissions": [
+    "tabs",
+    "tabGroups",
+    "storage"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "commands": {
+    "go-to-group-1": {
+      "suggested_key": {
+        "mac": "MacCtrl+1"
+      },
+      "description": "Go to group 1"
+    },
+    "go-to-group-2": {
+      "description": "Go to group 2"
+    },
+    "go-to-group-3": {
+      "description": "Go to group 3"
+    },
+    "go-to-group-4": {
+      "description": "Go to group 4"
+    },
+    "go-to-group-5": {
+      "description": "Go to group 5"
+    },
+    "go-to-group-6": {
+      "description": "Go to group 6"
+    },
+    "go-to-group-7": {
+      "description": "Go to group 7"
+    },
+    "go-to-group-8": {
+      "description": "Go to group 8"
+    },
+    "go-to-group-9": {
+      "description": "Go to group 9"
+    },
+    "previous-group": {
+      "suggested_key": {
+        "mac": "MacCtrl+Comma"
+      },
+      "description": "Previous group"
+    },
+    "next-group": {
+      "suggested_key": {
+        "mac": "MacCtrl+Period"
+      },
+      "description": "Next group"
+    }
+  }
+}
