@@ -3,7 +3,6 @@
 
 export const NO_GROUP = -1;
 export const EXPECTED_CHANGE_TTL_MS = 2000;
-export const RECENTLY_CREATED_MS = 2000;
 
 export interface TabInfo {
   id: number;
@@ -11,8 +10,6 @@ export interface TabInfo {
   pinned: boolean;
   groupId: number; // NO_GROUP when ungrouped
   active: boolean;
-  url?: string;
-  pendingUrl?: string;
 }
 
 export interface GroupInfo {
@@ -37,19 +34,17 @@ export interface WindowState {
   lastUsedTab: Record<number, number>; // groupId -> tabId
   collapsed: Record<number, boolean>; // groupId -> last known collapsed
   expected: ExpectedChange[];
-  recentlyCreated: Record<number, number>; // tabId -> created at
 }
 
 export type Input =
   | { type: "command"; command: string }
   | { type: "tabActivated"; tabId: number }
   | { type: "tabCreated"; tabId: number }
-  // A tab moved in from another window. Not a new tab, so it never goes into the current group as a blank new tab.
+  // A tab moved in from another window. Not a new tab, so it never joins the current group.
   | { type: "tabAttached"; tabId: number }
   // Chrome swapped a tab for another (e.g. prerendering); the new tab takes the old one's place.
   | { type: "tabReplaced"; addedTabId: number; removedTabId: number }
-  // The tab's URL or group changed.
-  | { type: "tabUpdated"; tabId: number; groupChanged: boolean }
+  | { type: "tabGroupChanged"; tabId: number }
   | { type: "tabRemoved"; tabId: number }
   | { type: "tabsMoved" }
   | { type: "groupUpdated"; groupId: number; collapsed: boolean }
@@ -69,7 +64,7 @@ export interface Decision {
 }
 
 export function emptyState(): WindowState {
-  return { currentGroupId: null, lastUsedTab: {}, collapsed: {}, expected: [], recentlyCreated: {} };
+  return { currentGroupId: null, lastUsedTab: {}, collapsed: {}, expected: [] };
 }
 
 /** Open groups sorted by their first tab's index (top to bottom). */
@@ -120,13 +115,10 @@ class Ctx {
   constructor(
     private snap: Snapshot,
     prev: WindowState,
-    private now: number,
+    now: number,
   ) {
     this.state = structuredClone(prev);
     this.state.expected = this.state.expected.filter((e) => now - e.at < EXPECTED_CHANGE_TTL_MS);
-    for (const [tabId, at] of Object.entries(this.state.recentlyCreated)) {
-      if (now - at >= RECENTLY_CREATED_MS) delete this.state.recentlyCreated[Number(tabId)];
-    }
   }
 
   handle(input: Input): void {
@@ -138,7 +130,7 @@ class Ctx {
         this.onTabActivated(input.tabId);
         break;
       case "tabCreated":
-        this.onTabCreated(input.tabId);
+        this.addNewTabToCurrentGroup(input.tabId);
         break;
       case "tabAttached":
         if (this.tab(input.tabId)?.active) this.onTabActivated(input.tabId);
@@ -146,9 +138,8 @@ class Ctx {
       case "tabReplaced":
         this.onTabReplaced(input.removedTabId, input.addedTabId);
         break;
-      case "tabUpdated":
-        if (input.groupChanged) this.onTabGroupChanged(input.tabId);
-        if (this.state.recentlyCreated[input.tabId] !== undefined) this.addBlankTabToCurrentGroup(input.tabId);
+      case "tabGroupChanged":
+        this.onTabGroupChanged(input.tabId);
         break;
       case "tabRemoved":
         this.onTabRemoved(input.tabId);
@@ -215,19 +206,9 @@ class Ctx {
     if (tab.active && tab.groupId !== this.state.currentGroupId) this.enterGroup(tab.groupId, false);
   }
 
-  private onTabCreated(tabId: number): void {
-    this.state.recentlyCreated[tabId] = this.now;
-    this.addBlankTabToCurrentGroup(tabId);
-  }
-
   private onTabReplaced(oldId: number, newId: number): void {
     for (const [groupId, lastTab] of Object.entries(this.state.lastUsedTab)) {
       if (lastTab === oldId) this.state.lastUsedTab[Number(groupId)] = newId;
-    }
-    const created = this.state.recentlyCreated[oldId];
-    if (created !== undefined) {
-      delete this.state.recentlyCreated[oldId];
-      this.state.recentlyCreated[newId] = created;
     }
   }
 
@@ -235,7 +216,6 @@ class Ctx {
     for (const [groupId, lastTab] of Object.entries(this.state.lastUsedTab)) {
       if (lastTab === tabId) delete this.state.lastUsedTab[Number(groupId)];
     }
-    delete this.state.recentlyCreated[tabId];
   }
 
   private onTabGroupChanged(tabId: number): void {
@@ -268,13 +248,12 @@ class Ctx {
     }
   }
 
-  private addBlankTabToCurrentGroup(tabId: number): void {
+  private addNewTabToCurrentGroup(tabId: number): void {
     const tab = this.tab(tabId);
-    if (!tab || !isBlankNewTab(tab)) return;
+    if (!tab || tab.pinned || tab.groupId !== NO_GROUP) return;
     const groupId = this.state.currentGroupId;
-    if (groupId === null) return;
-    // All groups collapsed means "I'm outside any space": leave the tab ungrouped.
-    if (this.snap.groups.every((g) => g.collapsed)) return;
+    // A collapsed current group means "I've stepped out of this space": leave the tab ungrouped.
+    if (groupId === null || this.group(groupId)?.collapsed !== false) return;
     const groupTabs = this.tabsIn(groupId);
     const last = groupTabs[groupTabs.length - 1];
     if (!last) return;
@@ -282,9 +261,7 @@ class Ctx {
     // After removing the tab from its old spot, indices past it shift down by one.
     const index = tab.index > last.index ? last.index + 1 : last.index;
     this.actions.push({ type: "addTabToGroup", tabId, groupId, index });
-    this.state.lastUsedTab[groupId] = tabId;
-    if (this.group(groupId)?.collapsed && tab.active) this.setCollapsed(groupId, false);
-    delete this.state.recentlyCreated[tabId];
+    if (tab.active) this.state.lastUsedTab[groupId] = tabId;
   }
 
   // --- shared steps ---
@@ -343,10 +320,4 @@ class Ctx {
       if (this.state.collapsed[g.id] === undefined) this.state.collapsed[g.id] = g.collapsed;
     }
   }
-}
-
-function isBlankNewTab(tab: TabInfo): boolean {
-  const url = tab.pendingUrl || tab.url || "";
-  const isNewTabPage = url.startsWith("chrome://newtab") || url.startsWith("chrome://new-tab-page");
-  return isNewTabPage && !tab.pinned && tab.groupId === NO_GROUP;
 }

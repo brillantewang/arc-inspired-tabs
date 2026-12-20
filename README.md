@@ -5,7 +5,7 @@ A personal Chrome extension that makes tab groups work like Arc spaces. It's bui
 - **Ctrl+1–9:** go to group N, counting top to bottom.
 - **Ctrl+, / Ctrl+.:** go to the previous or next group, wrapping around.
 - **Going into a group** (by shortcut or by clicking its header) expands it, collapses every other group, and opens the tab you last used there.
-- **Cmd+T** (or the + button) opens the new tab at the bottom of the current group. If every group is collapsed, the tab stays ungrouped.
+- **New tabs** (Cmd+T, the + button, links from other apps or from favorites) open at the bottom of the current group. If the current group is collapsed, the tab stays ungrouped.
 - **Ungrouped tabs** always sit below the groups.
 - **Pinned tabs** act as Arc Favorites. Chrome's Cmd+1–8 jumps to them.
 - **Closing a group:** use Chrome's own **Cmd+Ctrl+W**. It keeps the group saved in the top bar, where you can click it to reopen. Extensions can't do this: removing a group's tabs deletes the saved group.
@@ -54,9 +54,11 @@ The Chrome glue code (`src/background.ts`) isn't unit-tested, so check these by 
 - [ ] Clicking a collapsed group's header enters that group.
 - [ ] Cmd+T inside a group puts the new tab at the bottom of that group.
 - [ ] Cmd+T from a favorite puts the new tab in the current group.
-- [ ] Cmd+T with every group collapsed leaves the new tab ungrouped, at the bottom.
-- [ ] Cmd+click a link inside a group: the new tab stays in that group.
-- [ ] A link opened from another app opens as an ungrouped tab at the bottom.
+- [ ] Cmd+T with the current group collapsed leaves the new tab ungrouped, at the bottom.
+- [ ] Cmd+click a link in the middle of a group: the new tab opens next to that tab, not at the bottom of the group.
+- [ ] A link opened from another app opens at the bottom of the current group.
+- [ ] Reopening a group (from the top bar, with Cmd+Shift+T, or with Bookmarks' "Open all in new tab group") keeps its tabs in that group, not the current one.
+- [ ] Tabs another extension puts in its own group (e.g. Claude in Chrome) stay in that group.
 - [ ] Dragging an ungrouped tab above the groups makes it snap back to the bottom on drop.
 - [ ] Unpinning a favorite moves it below the groups.
 - [ ] Cmd+Ctrl+W closes the group, and it stays in the top bar. Clicking it reopens the group with its tabs.

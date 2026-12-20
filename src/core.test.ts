@@ -29,7 +29,7 @@ function win(items: Item[], active: number): Snapshot {
   const tabs: TabInfo[] = [];
   const groups: Snapshot["groups"] = [];
   const add = (id: number, extra: Partial<TabInfo>) =>
-    tabs.push({ id, index: tabs.length, pinned: false, groupId: NO_GROUP, active: id === active, url: "https://example.com/", ...extra });
+    tabs.push({ id, index: tabs.length, pinned: false, groupId: NO_GROUP, active: id === active, ...extra });
   for (const item of items) {
     if (item.kind === "fav") add(item.id, { pinned: true });
     else if (item.kind === "stray") add(item.id, item.tab ?? {});
@@ -51,8 +51,7 @@ const cmd = (command: string): Input => ({ type: "command", command });
 const activated = (tabId: number): Input => ({ type: "tabActivated", tabId });
 const created = (tabId: number): Input => ({ type: "tabCreated", tabId });
 const attached = (tabId: number): Input => ({ type: "tabAttached", tabId });
-const urlUpdated = (tabId: number): Input => ({ type: "tabUpdated", tabId, groupChanged: false });
-const regrouped = (tabId: number): Input => ({ type: "tabUpdated", tabId, groupChanged: true });
+const regrouped = (tabId: number): Input => ({ type: "tabGroupChanged", tabId });
 const replaced = (removedTabId: number, addedTabId: number): Input => ({ type: "tabReplaced", addedTabId, removedTabId });
 const tabRemoved = (tabId: number): Input => ({ type: "tabRemoved", tabId });
 const groupUpdated = (groupId: number, collapsed: boolean): Input => ({ type: "groupUpdated", groupId, collapsed });
@@ -261,66 +260,57 @@ describe("group updated", () => {
   });
 });
 
-describe("blank new tab (Cmd+T / + button)", () => {
-  const newTab = (extra: Partial<TabInfo> = {}) => stray(8, { url: "", pendingUrl: "chrome://newtab/", ...extra });
-  const layout = (tab: Item, collapsed: number[] = []) =>
-    win([fav(1), group(10, [2, 3], collapsed.includes(10)), group(20, [4, 5], collapsed.includes(20)), tab], 8);
+describe("new tab (Cmd+T, + button, links from favorites or other apps)", () => {
+  const layout = (collapsed: number[] = [], extra: Partial<TabInfo> = {}) =>
+    win([fav(1), group(10, [2, 3], collapsed.includes(10)), group(20, [4, 5], collapsed.includes(20)), stray(8, extra)], 8);
   const adds = (actions: Action[]) => actions.filter((x) => x.type === "addTabToGroup");
 
   it("moves into the bottom of the current group and becomes last-used", () => {
-    const { actions, state: s } = decide(layout(newTab()), state({ currentGroupId: 10 }), created(8), NOW);
+    const { actions, state: s } = decide(layout(), state({ currentGroupId: 10 }), created(8), NOW);
     expect(actions).toEqual([addTo(10, 8, 3)]);
     expect(s.lastUsedTab[10]).toBe(8);
   });
 
-  it("from a favorite, goes into the current group", () => {
-    const { actions } = decide(layout(newTab()), state({ currentGroupId: 20 }), created(8), NOW);
+  it("joins whichever group is current", () => {
+    const { actions } = decide(layout(), state({ currentGroupId: 20 }), created(8), NOW);
     expect(actions).toEqual([addTo(20, 8, 5)]);
   });
 
-  it("into a collapsed current group: expands it, expecting the expand", () => {
-    const prev = state({ currentGroupId: 10 });
-    const d = decide(layout(newTab(), [10]), prev, created(8), NOW);
-    expect(d.actions).toEqual([addTo(10, 8, 3), expand(10)]);
-    expect(d.state.lastUsedTab[10]).toBe(8);
-    expect(afterApplying(prev, d, d.actions, false, NOW).expected).toEqual([{ groupId: 10, collapsed: false, at: NOW }]);
+  it("a tab opened in the background joins the group without becoming last-used", () => {
+    const before = state({ currentGroupId: 10, lastUsedTab: { 10: 3 } });
+    const { actions, state: s } = decide(layout([], { active: false }), before, created(8), NOW);
+    expect(actions).toEqual([addTo(10, 8, 3)]);
+    expect(s.lastUsedTab[10]).toBe(3);
   });
 
-  it("stays a stray tab when every group is collapsed", () => {
-    expect(adds(decide(layout(newTab(), [10, 20]), state({ currentGroupId: 10 }), created(8), NOW).actions)).toEqual([]);
+  it("stays ungrouped when the current group is collapsed", () => {
+    expect(adds(decide(layout([10, 20]), state({ currentGroupId: 10 }), created(8), NOW).actions)).toEqual([]);
   });
 
-  it("stays a stray tab when there is no current group", () => {
-    expect(adds(decide(layout(newTab()), state(), created(8), NOW).actions)).toEqual([]);
+  it("stays ungrouped when the current group is collapsed, even if another group is expanded", () => {
+    expect(adds(decide(layout([10]), state({ currentGroupId: 10 }), created(8), NOW).actions)).toEqual([]);
   });
 
-  it("recognizes chrome://new-tab-page/ too", () => {
-    const tab = newTab({ pendingUrl: undefined, url: "chrome://new-tab-page/" });
-    expect(decide(layout(tab), state({ currentGroupId: 10 }), created(8), NOW).actions).toHaveLength(1);
+  it("stays ungrouped when there is no current group", () => {
+    expect(adds(decide(layout(), state(), created(8), NOW).actions)).toEqual([]);
   });
 
-  it("leaves links alone, whether opened from a page or from another app", () => {
-    const tab = newTab({ pendingUrl: "https://example.com/link" });
-    expect(adds(decide(layout(tab), state({ currentGroupId: 10 }), created(8), NOW).actions)).toEqual([]);
+  it("stays ungrouped when the current group is no longer in the window", () => {
+    expect(adds(decide(layout(), state({ currentGroupId: 99 }), created(8), NOW).actions)).toEqual([]);
   });
 
-  it("re-checks when the URL arrives after creation", () => {
-    const blankless = layout(newTab({ pendingUrl: undefined, url: "" }));
-    const first = decide(blankless, state({ currentGroupId: 10 }), created(8), NOW);
-    expect(adds(first.actions)).toEqual([]);
-
-    const later = decide(layout(newTab()), first.state, urlUpdated(8), NOW + 50);
-    expect(later.actions).toEqual([addTo(10, 8, 3)]);
+  it("leaves a new pinned tab alone", () => {
+    const snap = win([fav(1), fav(8), group(10, [2, 3])], 8);
+    expect(decide(snap, state({ currentGroupId: 10 }), created(8), NOW).actions).toEqual([]);
   });
 
-  it("does not re-check tabs created long ago", () => {
-    const first = decide(layout(newTab({ pendingUrl: undefined, url: "" })), state({ currentGroupId: 10 }), created(8), NOW);
-    const later = decide(layout(newTab()), first.state, urlUpdated(8), NOW + 60_000);
-    expect(adds(later.actions)).toEqual([]);
+  it("leaves a tab Chrome already put in a group (a link opened from a grouped tab)", () => {
+    const snap = win([fav(1), group(10, [2, 8, 3]), group(20, [4, 5])], 8);
+    expect(decide(snap, state({ currentGroupId: 10 }), created(8), NOW).actions).toEqual([]);
   });
 
-  it("places correctly when the new tab sits above the group", () => {
-    const snap = win([fav(1), stray(8, { url: "chrome://newtab/" }), group(10, [2, 3])], 8);
+  it("a link opened from a favorite (placed right after the pinned tabs) goes into the current group", () => {
+    const snap = win([fav(1), stray(8), group(10, [2, 3])], 8);
     const { actions } = decide(snap, state({ currentGroupId: 10 }), created(8), NOW);
     expect(actions).toEqual([addTo(10, 8, 3)]);
   });
@@ -342,15 +332,11 @@ describe("tab moved into or out of a group", () => {
 });
 
 describe("tab moved in from another window", () => {
-  it("a blank new tab dragged in stays a stray tab", () => {
-    const snap = win([fav(1), group(10, [2, 3]), group(20, [4, 5]), stray(8, { url: "chrome://newtab/" })], 8);
+  it("an ungrouped tab dragged in stays ungrouped", () => {
+    const snap = win([fav(1), group(10, [2, 3]), group(20, [4, 5]), stray(8)], 8);
     const { actions, state: s } = decide(snap, state({ currentGroupId: 10 }), attached(8), NOW);
     expect(actions).toEqual([]);
     expect(s.lastUsedTab[10]).toBeUndefined();
-
-    // Its URL settling afterwards doesn't put it in a group either.
-    const later = decide(snap, s, urlUpdated(8), NOW + 50);
-    expect(later.actions).toEqual([]);
   });
 
   it("a stray dropped above the groups moves to the bottom", () => {
@@ -375,14 +361,6 @@ describe("tab replaced by Chrome", () => {
 
     const { actions } = decide(snap, after.state, cmd("go-to-group-2"), NOW + 10);
     expect(actions[0]).toEqual(activate(50));
-  });
-
-  it("a just-created blank tab that gets replaced still goes into the current group when its URL arrives", () => {
-    const layout = (id: number, url: string) => win([fav(1), group(10, [2, 3]), stray(id, { url })], id);
-    const first = decide(layout(8, ""), state({ currentGroupId: 10 }), created(8), NOW);
-    const swapped = decide(layout(80, ""), first.state, replaced(8, 80), NOW + 10);
-    const later = decide(layout(80, "chrome://newtab/"), swapped.state, urlUpdated(80), NOW + 20);
-    expect(later.actions).toEqual([addTo(10, 80, 3)]);
   });
 });
 
@@ -486,13 +464,13 @@ describe("stray tabs stay below groups", () => {
     expect(decide(snap, state(), moved, NOW).actions).toEqual([]);
   });
 
-  it("a link opened from a favorite lands below the groups", () => {
+  it("a link opened from a favorite with no current group lands below the groups", () => {
     const snap = win([fav(1), stray(8), group(10, [2, 3])], 8);
     expect(decide(snap, state(), created(8), NOW).actions).toEqual([toEnd(8)]);
   });
 
-  it("a Cmd+T tab going into a group isn't also moved to the bottom", () => {
-    const snap = win([fav(1), stray(8, { url: "chrome://newtab/" }), group(10, [2, 3])], 8);
+  it("a new tab going into a group isn't also moved to the bottom", () => {
+    const snap = win([fav(1), stray(8), group(10, [2, 3])], 8);
     const { actions } = decide(snap, state({ currentGroupId: 10 }), created(8), NOW);
     expect(actions).toEqual([addTo(10, 8, 3)]);
   });

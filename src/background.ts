@@ -84,8 +84,6 @@ async function takeSnapshot(windowId: number): Promise<Snapshot> {
               pinned: t.pinned,
               groupId: t.groupId,
               active: t.active,
-              url: t.url,
-              pendingUrl: t.pendingUrl,
             },
           ],
     ),
@@ -129,8 +127,7 @@ chrome.tabs.onCreated.addListener((tab) => {
 });
 
 chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
-  const groupChanged = change.groupId !== undefined;
-  if (groupChanged || change.url !== undefined) handle(tab.windowId, { type: "tabUpdated", tabId, groupChanged });
+  if (change.groupId !== undefined) handle(tab.windowId, { type: "tabGroupChanged", tabId });
   // Unpinning the last favorite leaves its index unchanged (no onMoved), but it's now a stray that may sit above the groups.
   if (change.pinned !== undefined) handle(tab.windowId, { type: "tabsMoved" });
 });

@@ -7,7 +7,7 @@ A personal Chrome extension (Manifest V3, TypeScript) that makes Chrome tab grou
 Arc's desktop app stops working on Dec 22, 2026. I'm moving to Chrome, which now has vertical tabs and tab groups, but switching between groups is slow and clunky compared to Arc spaces:
 
 - No single keystroke to jump to a group the way Ctrl+1 jumped to an Arc space.
-- Cmd+T opens a loose tab at the end of the window instead of inside the group I'm working in.
+- Cmd+T, and links opened from other apps, open a loose tab at the end of the window instead of inside the group I'm working in.
 - Clicking a group's header only expands it. It doesn't take me into that group.
 - Other groups stay expanded, so the vertical tab list never feels like "I'm in one space".
 
@@ -17,7 +17,7 @@ An unpacked extension, loaded in both my Chrome profiles (Personal and Work), th
 
 - **Ctrl+1–9** goes to group N, counting top to bottom in the vertical tab list.
 - **Ctrl+, / Ctrl+.** goes to the previous or next group, wrapping around.
-- **Cmd+T** (or the + button) opens the new blank tab at the bottom of the current group.
+- **New tabs** (Cmd+T, the + button, links from other apps or from favorites) open at the bottom of the current group.
 - Going into a group, whether by shortcut or by clicking its header to expand it, expands that group, collapses every other group, and opens the tab I last used in that group (or its first tab if there's no history).
 
 Arc concepts map to Chrome like this:
@@ -36,7 +36,7 @@ Arc concepts map to Chrome like this:
 - **Open group**: a group with tabs in the current window. Only open groups can be seen or controlled by the extension.
 - **Group order**: open groups sorted by the position of their first tab in the window (top to bottom in vertical tabs). Group N is the Nth group in this order, counting from 1.
 - **Favorite**: a pinned tab. Pinned tabs always sit before any group and can never be in a group.
-- **Stray tab**: an ungrouped, unpinned tab (for example a link opened from another app).
+- **Stray tab**: an ungrouped, unpinned tab (for example a new tab opened while the current group is collapsed).
 - **Current group**: the group I was last in for a given window. It stays the same while I'm on a favorite or a stray tab. It's cleared when that group closes or no longer exists.
 - **Last-used tab**: for each group, the tab in it I most recently had active.
 - **Enter a group**: make it the current group, expand it, collapse all other open groups in the window, and activate its last-used tab (or its first tab if that's unknown or gone).
@@ -63,11 +63,11 @@ Arc concepts map to Chrome like this:
 18. As a user, I want to close a group with Chrome's own Cmd+Ctrl+W and have the extension handle it cleanly, so that the group stays saved in Chrome's top bar and the extension forgets it as current.
 19. As a user, I want Cmd+T to open the new tab at the bottom of my current group, so that new tabs land in the space I'm working in.
 20. As a user, I want the + button to behave the same as Cmd+T, so that both ways of opening a blank tab agree.
-21. As a user, I want Cmd+T on a favorite to open the tab in my current group, so that favorites act as shared tabs that sit above my spaces, like Arc.
-22. As a user, I want Cmd+T to open a normal stray tab when I have no current group, so that nothing breaks after a restart or after closing a group.
-23. As a user, I want Cmd+T to open a normal stray tab when every group is collapsed, so that I can still open an ungrouped tab on purpose.
-24. As a user, I want links I click inside a group to stay in that group (Chrome's own behavior), so that browsing within a space keeps its tabs together.
-25. As a user, I want links opened from other apps to open as stray tabs, so that the extension only touches blank new tabs.
+21. As a user, I want links opened from other apps to open at the bottom of my current group, so that they land in the space I'm working in.
+22. As a user, I want Cmd+T or a link opened on a favorite to go into my current group, so that favorites act as shared tabs that sit above my spaces, like Arc.
+23. As a user, I want a new tab to open as a normal stray tab when I have no current group, so that nothing breaks after a restart or after closing a group.
+24. As a user, I want a new tab to open as a normal stray tab when my current group is collapsed, so that I can still open an ungrouped tab on purpose.
+25. As a user, I want links I click inside a group to stay in that group next to the tab I clicked (Chrome's own behavior), so that browsing within a space keeps its tabs together.
 26. As a user, I want stray tabs to always sit below my groups, even if I drag one above them, so that loose tabs have one predictable place.
 27. As a user, I want my pinned tabs to act as Arc Favorites, sitting above all groups and never inside one, so that they're always one click (or Chrome's Cmd+1–8) away.
 28. As a user with several windows, I want each window to have its own current group and last-used tabs, so that windows don't interfere with each other.
@@ -92,8 +92,8 @@ Arc concepts map to Chrome like this:
 - **Service worker basics**: register every listener synchronously at the top level of the worker. Commands act on the window of the `tab` argument that `onCommand` passes, not on a guess at the focused window.
 - **Architecture: a pure decision core plus a thin Chrome adapter.** This is the single testing seam.
   - **Decision core** (pure, no `chrome.*`): takes a window snapshot, the extension's stored state, and an input, and returns a list of actions to apply.
-    - Snapshot: the window's tabs (id, index, pinned, groupId, active, url/pendingUrl) and its open groups (id, collapsed).
-    - Inputs: a command; a tab activated; a tab created; a tab's URL or group changed; a tab moved in from another window; a tab replaced by another; a tab removed; tabs or groups moved; a group's collapsed state changed; a group removed.
+    - Snapshot: the window's tabs (id, index, pinned, groupId, active) and its open groups (id, collapsed).
+    - Inputs: a command; a tab activated; a tab created; a tab's group changed; a tab moved in from another window; a tab replaced by another; a tab removed; tabs or groups moved; a group's collapsed state changed; a group removed.
     - Actions, roughly: activate tab, set a group collapsed or expanded, move a tab into a group at its end, move a stray tab to the end of the window, update stored state.
   - **Chrome adapter**: subscribes to `chrome.commands.onCommand`, `chrome.tabs.onActivated/onCreated/onUpdated/onRemoved/onAttached/onDetached/onReplaced`, `chrome.tabs.onMoved`, `chrome.tabGroups.onUpdated/onMoved/onRemoved`, and `chrome.windows.onRemoved`. For each event it loads stored state, builds a fresh snapshot, calls the core, carries out the returned actions in order, and then saves the state the core gives back for what was carried out (see "Carrying out a decision"). The adapter stays as thin as possible: all decisions, including expected-change bookkeeping, live in the core.
   - **One event at a time**: every event goes through a single promise queue, so handlers never interleave. Each queued job reads state and queries a fresh snapshot only when its turn comes. Events caused by a job's own actions are queued behind it, so saving state after the actions is early enough for those events to see it.
@@ -107,7 +107,6 @@ Arc concepts map to Chrome like this:
   - the last-used tab id for each group
   - the last known `collapsed` value of each group
   - the expected-change records (see below)
-  - the recently-created tabs and when each was created, so the blank-new-tab check can run again when a tab's URL arrives (see below)
 
   This survives Chrome stopping the background script but is cleared when Chrome restarts (and when the extension is reloaded during development). That's why there's no last-used tab after a restart. Groups get new ids after a restart anyway, so nothing is lost by not saving it permanently.
 - **Entering a group**, in this order (the order matters, because collapsing the group that holds the active tab makes Chrome pick some other tab):
@@ -122,17 +121,16 @@ Arc concepts map to Chrome like this:
   - Collapsed → expanded, and not expected: enter that group. If the active tab is already in that group, Chrome expanded it to show a tab I picked some other way (e.g. tab search), and this event may arrive before that tab's activation. So enter without activating, and record the active tab as the group's last-used tab.
   - Expanded → collapsed: nothing (Chrome may then activate another tab, which goes through the tab-activated handling).
   - Any other change: nothing.
-- **Ignoring the extension's own changes**: for every collapse or expand the core emits and Chrome accepts, the core adds an expected-change record (group id, new state, timestamp of when Chrome got the change) to stored state. A matching group-updated event uses up the record and is ignored. Because the core only emits real changes, every record should get a matching event. Records expire after a short time (2s) anyway. When the core makes Chrome expand a group as a side effect (activating a tab in a collapsed group, or adding a tab to a collapsed group), it records that expand as expected too.
-- **Tab created / tab URL updated**: `onCreated` may fire before the URL and group are set, so the check runs on `onCreated` and again on `tabs.onUpdated` (url/groupId changes) for tabs created in the last moment. Checking the same tab twice is harmless.
-  - A tab counts as a "blank new tab" if its url/pendingUrl is a new-tab page (`chrome://newtab/`, or `chrome://new-tab-page/`), it isn't pinned, and it isn't in a group. Web pages can't open new-tab URLs, so this test alone rules out links.
-  - If it's a blank new tab, the window has a current group that still exists, and at least one open group is expanded: move the tab to the end of that group, add it to the group, record it as the group's last-used tab (adding a tab to a group doesn't fire `onActivated`), and record any resulting expand as expected.
-  - Otherwise, leave it alone. All groups collapsed means I've stepped outside every space (e.g. by collapsing the current group's header), so a new tab stays ungrouped. Links from other apps and links clicked in a page fail the test, so Chrome's normal behavior applies to them.
-- **Tab moved in from another window** (`tabs.onAttached`): this isn't a new tab, so it never goes into the current group as a blank new tab, even if it shows the new-tab page. The strays-below-groups rule still applies, and if it's active and in a group, it's handled like tab activated.
-- **Tab replaced** (`tabs.onReplaced`, e.g. Chrome swapping in a prerendered page): the new tab takes the old tab's place as last-used tab and in the recently-created list. The event has no window id, so the adapter looks it up from the new tab.
+- **Ignoring the extension's own changes**: for every collapse or expand the core emits and Chrome accepts, the core adds an expected-change record (group id, new state, timestamp of when Chrome got the change) to stored state. A matching group-updated event uses up the record and is ignored. Because the core only emits real changes, every record should get a matching event. Records expire after a short time (2s) anyway.
+- **Tab created**: Chrome doesn't say where a new tab came from, so every new tab gets the same rule, whatever opened it (Cmd+T, the + button, another app, a favorite, a bookmark, Cmd+Shift+T, another extension).
+  - If the tab is ungrouped and unpinned, and the window has a current group that still exists and is expanded: move the tab to the end of that group and add it to the group. If the tab is active, record it as the group's last-used tab (adding a tab to a group doesn't fire `onActivated`). A background tab doesn't become last-used, so entering the group later doesn't land on a tab I never looked at.
+  - Otherwise, leave it alone. A collapsed current group means I've stepped out of that space (e.g. by collapsing its header), so a new tab stays ungrouped. A tab that Chrome already put in a group (a link opened from a grouped tab, which Chrome places next to its opener) stays where Chrome put it.
+- **Tab moved in from another window** (`tabs.onAttached`): this isn't a new tab, so it never joins the current group. The strays-below-groups rule still applies, and if it's active and in a group, it's handled like tab activated.
+- **Tab replaced** (`tabs.onReplaced`, e.g. Chrome swapping in a prerendered page): the new tab takes the old tab's place as last-used tab. The event has no window id, so the adapter looks it up from the new tab.
 - **Tab moved into or out of a group** (`tabs.onUpdated` groupId change, e.g. dragging): if it left a group where it was the last-used tab, clear that entry. If it's active and joined a group, handle it like tab activated.
 - **Cycling**: `next-group` and `previous-group` find the current group's position in the group order and move ±1 with wraparound. With no current group (or one that's gone), next goes to group 1 and previous goes to the last group. Does nothing with zero open groups. With one open group, does nothing if already on a tab in it, otherwise enters it.
 - **go-to-group-N**: does nothing if N is greater than the number of open groups, or if the active tab is already in group N. Otherwise enters group N.
-- **Stray tabs stay below groups**: after every event, any stray tab positioned above a group's tab is moved to the end of the window (keeping their relative order), except a tab the same event is moving into a group. This also catches links opened from a favorite, which Chrome places right after the pinned tabs. Chrome can't block a drag, so a stray dragged above or among the groups snaps back on drop. The adapter also listens to `tabs.onMoved`, `tabGroups.onMoved` and pin changes in `tabs.onUpdated` for this (unpinning the last favorite doesn't change its index, so no move event fires). Chrome refuses tab edits mid-drag, so the job re-runs once the drag ends and decides from where the tab was dropped (see "Carrying out a decision").
+- **Stray tabs stay below groups**: after every event, any stray tab positioned above a group's tab is moved to the end of the window (keeping their relative order), except a tab the same event is moving into a group. This also catches a link opened from a favorite that stays ungrouped (no current group, or a collapsed one), which Chrome places right after the pinned tabs. Chrome can't block a drag, so a stray dragged above or among the groups snaps back on drop. The adapter also listens to `tabs.onMoved`, `tabGroups.onMoved` and pin changes in `tabs.onUpdated` for this (unpinning the last favorite doesn't change its index, so no move event fires). Chrome refuses tab edits mid-drag, so the job re-runs once the drag ends and decides from where the tab was dropped (see "Carrying out a decision").
 - **Group removed / tab removed / tab detached / window removed**: drop stored state for whatever went away. If the removed group was current, clear the current group. A tab moved into another window is treated as removed from the old window and moved in to the new one.
 - **Windows**: all state is per window.
 
@@ -146,16 +144,15 @@ Arc concepts map to Chrome like this:
   - Cycling: wraparound, no current group, one group, zero groups.
   - Entering a group: last-used tab, falling back to the first tab, collapsing the other groups.
   - Header-expand vs the extension's own expand.
-  - Blank-new-tab detection vs tabs opened from links or other apps.
+  - New tabs: joining the current group, staying ungrouped with no current group or a collapsed one, tabs Chrome already grouped, background tabs not becoming last-used.
   - Cleaning up state when tabs and groups are removed.
   - The order of actions: activate before expand before collapse.
   - Telling what changed in a group update: collapsed, expanded, or only title/color.
   - Expected-change records: added for the extension's own collapses and expands, used up by the matching event, expired after the timeout, timed from when the actions were carried out, kept only for actions Chrome accepted.
   - A decision interrupted by a drag: its state changes are discarded, and the re-run decides from where the tab was dropped.
   - A header expand caused by activating a tab in a collapsed group from elsewhere keeps that tab.
-  - Tabs moved in from another window: never put into the current group as blank new tabs; active grouped ones enter their group.
-  - Replaced tabs keep their place as last-used and recently created.
-  - Cmd+T into a collapsed current group: the new tab becomes last-used and the expand is expected.
+  - Tabs moved in from another window: never put into the current group; active grouped ones enter their group.
+  - Replaced tabs keep their place as last-used.
   - Only emitting changes that differ from the snapshot.
   - Stray tabs above or between groups move to the bottom; favorites and strays already at the bottom don't.
 - **Not unit-tested:** the Chrome adapter (event queue, building snapshots, carrying out actions). It gets checked by hand against a short checklist in the README: load unpacked, try each shortcut, click a header, Cmd+T from a favorite, open a link from another app, restart Chrome.
@@ -176,4 +173,6 @@ Arc concepts map to Chrome like this:
 
 - macOS shortcuts win over extension shortcuts. If Mission Control's "Switch to Desktop N" (Ctrl+1–9) is turned on, turn it off in System Settings → Keyboard → Keyboard Shortcuts. Include this in the README setup checklist.
 - Chrome's built-in Cmd+Ctrl+W (close group) and Cmd+Ctrl+C (new tab in group) keep working alongside the extension.
-- Chrome sends links from other apps to the most recently used profile's window, where they open as stray tabs.
+- Chrome sends links from other apps to the most recently used profile's window, where they join that window's current group.
+- Tabs opened from a stray tab (a link, Duplicate, "New tab to the right") also join the current group, at its bottom rather than next to the stray.
+- Some tabs might be created ungrouped and then grouped a moment later: a saved group reopened from the top bar, a closed group reopened with Cmd+Shift+T or from History, Bookmarks' "Open all in new tab group", and tabs another extension puts in its own group. If the extension sees such a tab before Chrome groups it, it would move it into the current group. Check these by hand. If it happens, wait briefly (about 300ms) before deciding on new tabs.
